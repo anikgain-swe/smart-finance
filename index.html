@@ -28,10 +28,10 @@ dialog{background:var(--card);color:var(--ink);border:0;border-radius:22px;width
 #splash img{width:110px;border-radius:26px;animation:pop .8s cubic-bezier(.2,1.6,.4,1) both}#splash b{font-size:1.6rem;margin-top:14px;animation:up .6s .4s both}
 @keyframes pop{from{transform:scale(.2) rotate(-20deg);opacity:0}}@keyframes up{from{transform:translateY(20px);opacity:0}}@keyframes out{to{opacity:0;visibility:hidden}}
 .by{display:block;text-align:center;color:var(--mut);margin-top:24px}
-</style></head><body><div id="splash"><img src="icon.png" alt=""><b>Smart Finance</b><small style="color:#ddd">Developed by ANIK, SWE 43, DIU</small></div><main id="app"></main>
+.wm{text-align:center;margin-top:28px;font-size:.8rem;color:var(--mut);opacity:.55}
+</style></head><body><div id="splash"><img src="icon.png" alt=""><b>Smart Finance</b><small style="color:#ddd;margin-top:6px">Developed by ANIK, SWE 43, DIU</small></div><main id="app"></main>
 <dialog id="dlg"><h2>Budget limit exceeded</h2><div id="warn"></div><button id="yes">Add expense anyway</button><button id="no" class="alt">Cancel</button></dialog>
 <dialog id="bkd"><h2>Back up now?</h2><p>Some entries are not in Google Drive yet.</p><button id="bky">Back up now</button><button id="bkn" class="alt">Later</button></dialog>
-<script src="https://accounts.google.com/gsi/client" async></script>
 <script>
 const $=s=>document.querySelector(s),app=$('#app');
 let db={},me=null,note='';
@@ -48,11 +48,19 @@ const CID='724979665032-vq6nfm213osag99ii58voevlh22k83gd.apps.googleusercontent.
 let tok='',exp=0;try{[tok,exp]=JSON.parse(localStorage.getItem('sf_tok'))||['',0]}catch(e){}
 let status='',queue=Promise.resolve();
 const isG=()=>me&&me.startsWith('g:'),live=()=>tok&&Date.now()<exp;
-function google_(then){
-if(!window.google||!google.accounts)return tell('Google could not load. Check your internet and reload.');
-google.accounts.oauth2.initTokenClient({client_id:CID,scope:SCOPE,
-callback:r=>{if(!r.access_token||!google.accounts.oauth2.hasGrantedAllScopes(r,SCOPE))return tell('Please allow Google Drive access.');tok=r.access_token;exp=Date.now()+(r.expires_in-60)*1000;try{localStorage.setItem('sf_tok',JSON.stringify([tok,exp]))}catch(e){}then().catch(e=>tell('Google Drive error: '+e.message))},
-error_callback:()=>tell('Google sign-in was closed or blocked.')}).requestAccessToken()}
+const REDIRECT='https://anikgain-swe.github.io/smart-finance/';
+function google_(){
+const state=crypto.randomUUID();localStorage.setItem('sf_state',state);
+const q=new URLSearchParams({client_id:CID,redirect_uri:REDIRECT,response_type:'token',scope:SCOPE,state});
+if(isG())q.set('login_hint',me.slice(2));
+location.assign('https://accounts.google.com/o/oauth2/v2/auth?'+q)}
+function back(){
+const h=new URLSearchParams(location.hash.slice(1));if(!h.get('access_token')&&!h.get('error'))return false;
+history.replaceState(null,'',location.pathname);
+const ok=h.get('state')&&h.get('state')===localStorage.getItem('sf_state');localStorage.removeItem('sf_state');
+if(!ok||h.get('error')||!(h.get('scope')||'').split(' ').includes(SCOPE)){note='Google Drive was not connected. Please try again and allow access.';me&&db[me]?home():auth();tell(note);return true}
+tok=h.get('access_token');exp=Date.now()+(Number(h.get('expires_in'))-60)*1000;localStorage.setItem('sf_tok',JSON.stringify([tok,exp]));
+link().catch(e=>tell('Google Drive error: '+e.message));return true}
 function tell(m){status=m;const e=$('#gs')||$('#msg');if(e)e.textContent=m}
 async function api(url,o={}){const r=await fetch('https://www.googleapis.com/'+url,{...o,headers:{Authorization:'Bearer '+tok,...o.headers}});if(!r.ok){if(r.status===401)tok='';throw new Error('request failed ('+r.status+')')}return r}
 async function cloud(){const l=await(await api('drive/v3/files?spaceS&q=name%3D%27finance.json%27&fields=files(id)&orderBy=modifiedTime%20desc'.replace('spaceS','spaces=appDataFolder'))).json();const id=l.files[0]&&l.files[0].id;return{id,data:id?await(await api('drive/v3/files/'+id+'?alt=media')).json():null}}
@@ -68,12 +76,13 @@ if(newCloud&&(!newLocal||confirm('Drive has different data. OK: use the Drive co
 if(!newCloud&&!newLocal)return tell('Backed up to Google Drive.')}
 const m=u.m;await put(c.id,u);u.s=m;save();if(u.m===m&&$('#now'))$('#now').remove();tell(u.m===m?'Backed up to Google Drive.':'Saving latest changes…')}).catch(e=>tell('Backup failed: '+e.message));return queue}
 function changed(){const u=db[me];u.m=Date.now();save();if(isG())sync()}
-function signIn(){const old=me;google_(async()=>{
+const signIn=()=>google_();
+async function link(){const old=me;
 const user=(await(await api('drive/v3/about?fields=user(emailAddress,displayName)')).json()).user,k='g:'+user.emailAddress;
-if(!db[k]){const src=old&&db[old];db[k]=src?{...src,h:'g',salt:'g',m:Date.now(),s:undefined}:{salt:'g',h:'g',bal:0,sav:0,dl:0,ml:0,debt:{},loan:{},tx:[],m:0,s:0}}
-me=k;save();home();await sync();if(me===k&&!db[k].name&&user.displayName){db[k].name=user.displayName;changed();home()}})}
+if(!db[k]){const src=old&&old.startsWith('u:')&&db[old];db[k]=src?{...src,h:'g',salt:'g',m:Date.now(),s:undefined}:{salt:'g',h:'g',bal:0,sav:0,dl:0,ml:0,debt:{},loan:{},tx:[],m:0,s:0}}
+me=k;save();home();await sync();if(me===k&&!db[k].name&&user.displayName){db[k].name=user.displayName;changed();home()}}
 function auth(){
-app.innerHTML=`<img src="icon.png" alt="" width="72" style="border-radius:18px"><h1>Smart Finance</h1><p>Your money, debts and limits in one passbook.</p><input id="n" placeholder="Username" autocomplete="username"><input id="p" type="password" placeholder="Password"><div id="msg">${esc(note)}</div><button id="gg">Continue with Google</button><small>Backs up to your own Google Drive. Or use a phone-only account:</small><button id="in">Log in</button><button id="up" class="alt">Create account</button><small class="by">Developed by ANIK, SWE 43, DIU</small>`;
+app.innerHTML=`<img src="icon.png" alt="" width="72" style="border-radius:18px"><h1>Smart Finance</h1><p>Your money, debts and limits in one passbook.</p><input id="n" placeholder="Username" autocomplete="username"><input id="p" type="password" placeholder="Password"><div id="msg">${esc(note)}</div><button id="gg">Continue with Google</button><small>Backs up to your own Google Drive. Or use a phone-only account:</small><button id="in">Log in</button><button id="up" class="alt">Create account</button><div class="wm" aria-hidden="true">Developed by ANIK, SWE 43, DIU</div>`;
 const go=async isNew=>{const n=$('#n').value.trim(),p=$('#p').value,k='u:'+n,say=m=>$('#msg').textContent=m;
 if(!n||p.length<4)return say('Enter a username and a password of 4+ characters.');
 if(isNew){if(db[k])return say('That username is taken.');const salt=String(Math.random());db[k]={salt,h:await hash(salt+p),bal:0,sav:0,dl:0,ml:0,debt:{},loan:{},tx:[]}}
@@ -104,8 +113,8 @@ v=`<h2>Report</h2><label>Start date<input id="from" type="date" value="${from}">
 <div class="donut" style="background:${I+E?`conic-gradient(var(--good) ${d}deg,var(--bad) 0)`:'var(--line)'}"><span>${I+E?Math.round(d/3.6)+'% in':'No data'}</span></div>
 <div class="box">${row('Income (green)',tk(I),'good')+row('Expense (red)',tk(E),'bad')}</div>${tx(list)}`}
 if(tab==='Settings')v=`<h2>Budget limits</h2><small>0 means no limit.</small><label>Daily<input id="dl" type="number" min="0" value="${u.dl/100}"></label><label>Monthly<input id="ml" type="number" min="0" value="${u.ml/100}"></label><button id="lim">Save limits</button>
-<h2>Google Drive backup</h2><p id="gs" class="note">${esc(status||(isG()?'Tap Back up now to check your backup.':'Not connected.'))}</p><button id="gb">${isG()?'Back up now':'Connect Google Drive'}</button><h2>Your name</h2><input id="nm" value="${esc(u.name||'')}" placeholder="Name shown on Home"><button id="ns" class="alt">Save name</button><button id="out">Log out</button>`;
-app.innerHTML=`<p class="note">${esc(note)}</p>${isG()&&u.m!==u.s?'<button id="now" class="alt">Not backed up yet. Back up now</button>':''}${v}<small class="by">Developed by ANIK, SWE 43, DIU</small><nav>${['Home','People','Report','Settings'].map(n=>`<button data-tab="${n}" class="${n===tab?'on':''}">${n}</button>`).join('')}</nav>
+<h2>Google Drive backup</h2><p id="gs" class="note">${esc(status||(isG()?'Tap Back up now to check your backup.':'Not connected.'))}</p><button id="gb">${isG()?'Back up now':'Connect Google Drive'}</button><h2>Your name</h2><input id="nm" value="${esc(u.name||'')}" placeholder="Name shown on Home"><button id="ns" class="alt">Save name</button><button id="out">Log out</button><p style="text-align:center;margin-top:28px"><small>Developed by ANIK, SWE 43, DIU</small></p>`;
+app.innerHTML=`<p class="note">${esc(note)}</p>${isG()&&u.m!==u.s?'<button id="now" class="alt">Not backed up yet. Back up now</button>':''}${v}${tab==='Settings'?'':'<div class="wm" aria-hidden="true">Developed by ANIK, SWE 43, DIU</div>'}<nav>${['Home','People','Report','Settings'].map(n=>`<button data-tab="${n}" class="${n===tab?'on':''}">${n}</button>`).join('')}</nav>
 <dialog id="sheet"><h2 id="st"></h2><input type="hidden" id="act"><input id="amt" type="number" inputmode="decimal" min="0.01" step="0.01" placeholder="Amount"><input id="cat"><div id="msg" role="alert"></div><button id="add">Save entry</button><button class="alt" id="x">Cancel</button></dialog>`;
 note='';
 if($('#now'))$('#now').onclick=()=>live()?sync().then(home):google_(()=>sync().then(home));
@@ -140,8 +149,8 @@ if(k==='exp'){const over=[['Daily',u.dl,spent(u,10)],['Monthly',u.ml,spent(u,7)]
 if(over.length){$('#warn').innerHTML=over.map(([n,l,s])=>`<p><b>${n}</b><br>Set limit: ${tk(l)}<br>Already spent: ${tk(s)}<br>This expense: ${tk(a)}<br>Projected total: ${tk(s+a)}</p>`).join('');
 $('#yes').onclick=()=>{$('#dlg').close();commit()};$('#no').onclick=()=>$('#dlg').close();return $('#dlg').showModal()}}
 commit()}
-me&&db[me]?home():auth();
 const auto=()=>{if(!isG()||!db[me]||!navigator.onLine)return;if(live())return sync();if(db[me].m!==db[me].s&&!$('dialog[open]'))$('#bkd').showModal()};
 $('#bkn').onclick=()=>$('#bkd').close();$('#bky').onclick=()=>{$('#bkd').close();google_(()=>sync().then(home))};
-addEventListener('online',auto);document.addEventListener('visibilitychange',()=>{if(!document.hidden)auto()});auto();
+addEventListener('online',auto);document.addEventListener('visibilitychange',()=>{if(!document.hidden)auto()});
+if(!back()){me&&db[me]?home():auth();auto()}
 </script></body></html>
