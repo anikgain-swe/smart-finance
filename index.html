@@ -99,7 +99,7 @@ const inr=t=>(!from||t.d.slice(0,10)>=from)&&(!to||t.d.slice(0,10)<=to);
 const list=u.tx.filter(t=>tab!=='Report'||inr(t)).reverse();
 const tot=k=>list.filter(t=>t.t===k).reduce((a,t)=>a+t.a,0);
 const row=(a,b,c)=>`<div class="row"><span>${a}</span><b style="color:var(--${c||'ink'})">${b}</b></div>`;
-const tx=l=>`<div class="box">${l.map(t=>{const up=['INCOME','BORROW','RECEIVED'].includes(t.t);return row(`${esc(t.c)}<br><small>${esc(t.t.toLowerCase())}, ${esc(t.d.slice(0,16))}</small>`,(up?'+':'−')+tk(t.a),up?'good':'bad')}).join('')||row('No entries yet','')}</div>`;
+const tx=l=>`<div class="box">${l.map(t=>{const up=['INCOME','BORROW','RECEIVED'].includes(t.t);return row(`${esc(t.c)} <small>✎</small><br><small>${esc(t.t.toLowerCase())}, ${esc(t.d.slice(0,16))}</small>`,(up?'+':'−')+tk(t.a),up?'good':'bad').replace('class="row"',`class="row" data-i="${u.tx.indexOf(t)}"`)}).join('')||row('No entries yet','')}</div>`;
 const lim=(n,l,v)=>row(n+' spending',tk(v)+(l?' / '+tk(l):' (no limit)'))+`<div class="meter"><div style="width:${l?Math.min(100,v/l*100):0}%;${l&&v>l?'background:var(--bad)':''}"></div></div>`;
 const ppl=(o,l,c)=>Object.entries(o).map(([k,v])=>row(`${esc(k.slice(2))}<br><small>${l}</small>`,tk(v),c)).join('');
 let v='';
@@ -115,9 +115,11 @@ v=`<h2>Report</h2><label>Start date<input id="from" type="date" value="${from}">
 if(tab==='Settings')v=`<h2>Budget limits</h2><small>0 means no limit.</small><label>Daily<input id="dl" type="number" min="0" value="${u.dl/100}"></label><label>Monthly<input id="ml" type="number" min="0" value="${u.ml/100}"></label><button id="lim">Save limits</button>
 <h2>Google Drive backup</h2><p id="gs" class="note">${esc(status||(isG()?'Tap Back up now to check your backup.':'Not connected.'))}</p><button id="gb">${isG()?'Back up now':'Connect Google Drive'}</button><h2>Your name</h2><input id="nm" value="${esc(u.name||'')}" placeholder="Name shown on Home"><button id="ns" class="alt">Save name</button><button id="out">Log out</button><p style="text-align:center;margin-top:28px"><small>Developed by ANIK, SWE 43, DIU</small></p>`;
 app.innerHTML=`<p class="note">${esc(note)}</p>${isG()&&u.m!==u.s?'<button id="now" class="alt">Not backed up yet. Back up now</button>':''}${v}${tab==='Settings'?'':'<div class="wm" aria-hidden="true">Developed by ANIK, SWE 43, DIU</div>'}<nav>${['Home','People','Report','Settings'].map(n=>`<button data-tab="${n}" class="${n===tab?'on':''}">${n}</button>`).join('')}</nav>
+<dialog id="ed"><h2>Edit entry</h2><p id="ei"></p><input id="ea" type="number" inputmode="decimal" min="0.01" step="0.01"><p id="em" role="alert" style="color:var(--bad)"></p><button id="es">Save new amount</button><button id="edel" class="alt">Delete entry</button><button id="ec" class="alt">Cancel</button></dialog>
 <dialog id="sheet"><h2 id="st"></h2><input type="hidden" id="act"><input id="amt" type="number" inputmode="decimal" min="0.01" step="0.01" placeholder="Amount"><input id="cat"><div id="msg" role="alert"></div><button id="add">Save entry</button><button class="alt" id="x">Cancel</button></dialog>`;
 note='';
 if($('#now'))$('#now').onclick=()=>live()?sync().then(home):google_(()=>sync().then(home));
+app.querySelectorAll('[data-i]').forEach(r=>r.onclick=()=>edit(u,+r.dataset.i));
 app.querySelectorAll('[data-tab]').forEach(b=>b.onclick=()=>{tab=b.dataset.tab;home();scrollTo(0,0)});
 app.querySelectorAll('[data-act]').forEach(b=>b.onclick=()=>{const k=b.dataset.act;$('#act').value=k;$('#st').textContent=acts[k];$('#cat').hidden=k==='sav';$('#cat').placeholder=['inc','exp'].includes(k)?'Category':'Person’s name';$('#sheet').showModal()});
 $('#x').onclick=()=>$('#sheet').close();$('#add').onclick=()=>add(u);
@@ -128,6 +130,18 @@ $('#lim').onclick=()=>{u.dl=Math.max(0,Math.round($('#dl').value*100));u.ml=Math
 $('#ns').onclick=()=>{u.name=$('#nm').value.trim();note='Name saved.';changed();home()};
 $('#out').onclick=()=>{me=null;tok='';try{localStorage.removeItem('sf_tok')}catch(e){}status='';tab='Home';from=to='';save();auth()}}
 
+function edit(u,i){
+const t=u.tx[i];$('#ei').textContent=t.t+': '+t.c;$('#ea').value=t.a/100;$('#em').textContent='';let sure=false;
+const fix=n=>{const d=n-t.a,p='p:'+t.c,x={bal:u.bal,sav:u.sav,debt:{...u.debt},loan:{...u.loan}};
+x.bal+=['INCOME','BORROW','RECEIVED'].includes(t.t)?d:-d;
+if(t.t==='SAVINGS')x.sav+=d;
+const b={BORROW:['debt',1],REPAY:['debt',-1],LEND:['loan',1],RECEIVED:['loan',-1]}[t.t];
+if(b){const o=x[b[0]];o[p]=(o[p]||0)+b[1]*d;if(o[p]<0)return $('#em').textContent='This does not match later repayments. Edit or delete those first.';if(!o[p])delete o[p]}
+if(x.bal<0||x.sav<0)return $('#em').textContent='Not possible: balance would go below zero.';
+Object.assign(u,x);if(n)t.a=n;else u.tx.splice(i,1);note=n?'Entry updated.':'Entry deleted.';changed();home()};
+$('#es').onclick=()=>{const n=Math.round($('#ea').value*100);n>0?fix(n):$('#em').textContent='Enter an amount above 0.'};
+$('#edel').onclick=()=>{if(sure)return fix(0);sure=true;$('#em').textContent='Tap Delete entry again to confirm.'};
+$('#ec').onclick=()=>$('#ed').close();$('#ed').showModal()}
 function add(u){
 const k=$('#act').value,a=Math.round($('#amt').value*100),c=$('#cat').value.trim(),p='p:'+c,say=m=>$('#msg').textContent=m;
 if(!(a>0))return say('Enter an amount above 0.');
