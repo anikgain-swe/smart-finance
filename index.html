@@ -167,4 +167,5 @@ const auto=()=>{if(!isG()||!db[me]||!navigator.onLine)return;if(live())return sy
 $('#bkn').onclick=()=>$('#bkd').close();$('#bky').onclick=()=>{$('#bkd').close();google_(()=>sync().then(home))};
 addEventListener('online',auto);document.addEventListener('visibilitychange',()=>{if(!document.hidden)auto()});
 if(!back()){me&&db[me]?home():auth();auto()}
-</script></body></html>
+</script><script>if('serviceWorker' in navigator)navigator.serviceWorker.register('sw.js').catch(()=>{});</script>
+</body></html>
