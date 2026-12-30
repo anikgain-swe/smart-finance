@@ -25,6 +25,7 @@ nav button{background:none;color:var(--mut);margin:0;font-size:.85rem}nav button
 dialog{background:var(--card);color:var(--ink);border:0;border-radius:22px;width:min(92%,420px)}dialog::backdrop{background:#0008}
 </style></head><body><main id="app"></main>
 <dialog id="dlg"><h2>Budget limit exceeded</h2><div id="warn"></div><button id="yes">Add expense anyway</button><button id="no" class="alt">Cancel</button></dialog>
+<script src="https://accounts.google.com/gsi/client" async></script>
 <script>
 const $=s=>document.querySelector(s),app=$('#app');
 let db={},me=null,note='';
@@ -37,14 +38,41 @@ const sum=o=>Object.values(o).reduce((a,b)=>a+b,0);
 const hash=async s=>[...new Uint8Array(await crypto.subtle.digest('SHA-256',new TextEncoder().encode(s)))].map(x=>x.toString(16).padStart(2,'0')).join('');
 const spent=(u,n)=>u.tx.filter(t=>t.t==='EXPENSE'&&t.d.slice(0,n)===now().slice(0,n)).reduce((a,t)=>a+t.a,0);
 
+const CID='724979665032-vq6nfm213osag99ii58voevlh22k83gd.apps.googleusercontent.com',SCOPE='https://www.googleapis.com/auth/drive.appdata';
+let tok='',exp=0,status='',queue=Promise.resolve();
+const isG=()=>me&&me.startsWith('g:'),live=()=>tok&&Date.now()<exp;
+function google_(then){
+if(!window.google||!google.accounts)return tell('Google could not load. Check your internet and reload.');
+google.accounts.oauth2.initTokenClient({client_id:CID,scope:SCOPE,
+callback:r=>{if(!r.access_token||!google.accounts.oauth2.hasGrantedAllScopes(r,SCOPE))return tell('Please allow Google Drive access.');tok=r.access_token;exp=Date.now()+(r.expires_in-60)*1000;then().catch(e=>tell('Google Drive error: '+e.message))},
+error_callback:()=>tell('Google sign-in was closed or blocked.')}).requestAccessToken()}
+function tell(m){status=m;const e=$('#gs')||$('#msg');if(e)e.textContent=m}
+async function api(url,o={}){const r=await fetch('https://www.googleapis.com/'+url,{...o,headers:{Authorization:'Bearer '+tok,...o.headers}});if(!r.ok){if(r.status===401)tok='';throw new Error('request failed ('+r.status+')')}return r}
+async function cloud(){const l=await(await api('drive/v3/files?spaceS&q=name%3D%27finance.json%27&fields=files(id)&orderBy=modifiedTime%20desc'.replace('spaceS','spaces=appDataFolder'))).json();const id=l.files[0]&&l.files[0].id;return{id,data:id?await(await api('drive/v3/files/'+id+'?alt=media')).json():null}}
+async function put(id,u){if(!id)id=(await(await api('drive/v3/files',{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify({name:'finance.json',parents:['appDataFolder']})})).json()).id;
+await api('upload/drive/v3/files/'+id+'?uploadType=media',{method:'PATCH',headers:{'Content-Type':'application/json'},body:JSON.stringify(u)})}
+const valid=x=>x&&Array.isArray(x.tx)&&x.debt&&x.loan&&[x.bal,x.sav,x.dl,x.ml,...Object.values(x.debt),...Object.values(x.loan),...x.tx.map(t=>t.a)].every(Number.isFinite)&&x.tx.every(t=>typeof t.d==='string');
+function sync(){const k=me;queue=queue.then(async()=>{
+if(!k||!k.startsWith('g:')||!db[k])return;if(!live())return tell('Not backed up yet. Tap Back up now.');
+const c=await cloud();let u=db[k];
+if(c.data){if(!valid(c.data))throw new Error('backup file is damaged');
+const newCloud=c.data.m!==u.s,newLocal=u.m!==u.s;
+if(newCloud&&(!newLocal||confirm('Drive has different data. OK: use the Drive copy. Cancel: keep this phone’s copy and overwrite Drive.'))){c.data.s=c.data.m;db[k]=c.data;save();if(me===k)home();return tell('Restored from Google Drive.')}
+if(!newCloud&&!newLocal)return tell('Backed up to Google Drive.')}
+const m=u.m;await put(c.id,u);u.s=m;save();if(u.m===m&&$('#now'))$('#now').remove();tell(u.m===m?'Backed up to Google Drive.':'Saving latest changes…')}).catch(e=>tell('Backup failed: '+e.message));return queue}
+function changed(){const u=db[me];u.m=Date.now();save();if(isG())sync()}
+function signIn(){const old=me;google_(async()=>{
+const who=(await(await api('drive/v3/about?fields=user(emailAddress)')).json()).user.emailAddress,k='g:'+who;
+if(!db[k]){const src=old&&db[old];db[k]=src?{...src,h:'g',salt:'g',m:Date.now(),s:undefined}:{salt:'g',h:'g',bal:0,sav:0,dl:0,ml:0,debt:{},loan:{},tx:[],m:0,s:0}}
+me=k;save();home();await sync()})}
 function auth(){
-app.innerHTML=`<h1>Smart Finance</h1><p>Your money, debts and limits in one passbook.</p><input id="n" placeholder="Username" autocomplete="username"><input id="p" type="password" placeholder="Password"><div id="msg">${esc(note)}</div><button id="in">Log in</button><button id="up" class="alt">Create account</button>`;
+app.innerHTML=`<h1>Smart Finance</h1><p>Your money, debts and limits in one passbook.</p><input id="n" placeholder="Username" autocomplete="username"><input id="p" type="password" placeholder="Password"><div id="msg">${esc(note)}</div><button id="gg">Continue with Google</button><small>Backs up to your own Google Drive. Or use a phone-only account:</small><button id="in">Log in</button><button id="up" class="alt">Create account</button>`;
 const go=async isNew=>{const n=$('#n').value.trim(),p=$('#p').value,k='u:'+n,say=m=>$('#msg').textContent=m;
 if(!n||p.length<4)return say('Enter a username and a password of 4+ characters.');
 if(isNew){if(db[k])return say('That username is taken.');const salt=String(Math.random());db[k]={salt,h:await hash(salt+p),bal:0,sav:0,dl:0,ml:0,debt:{},loan:{},tx:[]}}
 else if(!db[k]||db[k].h!==await hash(db[k].salt+p))return say('Wrong username or password.');
 me=k;note='';save();home()};
-$('#in').onclick=()=>go(false);$('#up').onclick=()=>go(true)}
+$('#gg').onclick=signIn;$('#in').onclick=()=>go(false);$('#up').onclick=()=>go(true)}
 
 const acts={inc:'Add income',exp:'Add expense',sav:'Move to savings',bor:'Borrow money',len:'Lend money',rep:'Repay my debt',set:'Receive loan repayment'};
 let tab='Home',from='',to='';
@@ -69,19 +97,21 @@ v=`<h2>Report</h2><label>Start date<input id="from" type="date" value="${from}">
 <div class="donut" style="background:${I+E?`conic-gradient(var(--good) ${d}deg,var(--bad) 0)`:'var(--line)'}"><span>${I+E?Math.round(d/3.6)+'% in':'No data'}</span></div>
 <div class="box">${row('Income (green)',tk(I),'good')+row('Expense (red)',tk(E),'bad')}</div>${tx(list)}`}
 if(tab==='Settings')v=`<h2>Budget limits</h2><small>0 means no limit.</small><label>Daily<input id="dl" type="number" min="0" value="${u.dl/100}"></label><label>Monthly<input id="ml" type="number" min="0" value="${u.ml/100}"></label><button id="lim">Save limits</button>
-<h2>Backup</h2><textarea id="bk" rows="3" placeholder="Export shows your data here. Paste it and press Restore to bring it back."></textarea><button id="ex" class="alt">Export</button><button id="im" class="alt">Restore</button><button id="out">Log out</button>`;
-app.innerHTML=`<p class="note">${esc(note)}</p>${v}<nav>${['Home','People','Report','Settings'].map(n=>`<button data-tab="${n}" class="${n===tab?'on':''}">${n}</button>`).join('')}</nav>
+<h2>Google Drive backup</h2><p id="gs" class="note">${esc(status||(isG()?'Tap Back up now to check your backup.':'Not connected.'))}</p><button id="gb">${isG()?'Back up now':'Connect Google Drive'}</button><h2>Backup text</h2><textarea id="bk" rows="3" placeholder="Export shows your data here. Paste it and press Restore to bring it back."></textarea><button id="ex" class="alt">Export</button><button id="im" class="alt">Restore</button><button id="out">Log out</button>`;
+app.innerHTML=`<p class="note">${esc(note)}</p>${isG()&&u.m!==u.s?'<button id="now" class="alt">Not backed up yet. Back up now</button>':''}${v}<nav>${['Home','People','Report','Settings'].map(n=>`<button data-tab="${n}" class="${n===tab?'on':''}">${n}</button>`).join('')}</nav>
 <dialog id="sheet"><h2 id="st"></h2><input type="hidden" id="act"><input id="amt" type="number" inputmode="decimal" min="0.01" step="0.01" placeholder="Amount"><input id="cat"><div id="msg" role="alert"></div><button id="add">Save entry</button><button class="alt" id="x">Cancel</button></dialog>`;
 note='';
+if($('#now'))$('#now').onclick=()=>live()?sync().then(home):google_(()=>sync().then(home));
 app.querySelectorAll('[data-tab]').forEach(b=>b.onclick=()=>{tab=b.dataset.tab;home();scrollTo(0,0)});
 app.querySelectorAll('[data-act]').forEach(b=>b.onclick=()=>{const k=b.dataset.act;$('#act').value=k;$('#st').textContent=acts[k];$('#cat').hidden=k==='sav';$('#cat').placeholder=['inc','exp'].includes(k)?'Category':'Person’s name';$('#sheet').showModal()});
 $('#x').onclick=()=>$('#sheet').close();$('#add').onclick=()=>add(u);
 if(tab==='Report')$('#from').onchange=$('#to').onchange=()=>{from=$('#from').value;to=$('#to').value;home()};
 if(tab!=='Settings')return;
-$('#lim').onclick=()=>{u.dl=Math.max(0,Math.round($('#dl').value*100));u.ml=Math.max(0,Math.round($('#ml').value*100));note='Limits saved.';save();home()};
+$('#gb').onclick=()=>!isG()?signIn():live()?sync():google_(sync);
+$('#lim').onclick=()=>{u.dl=Math.max(0,Math.round($('#dl').value*100));u.ml=Math.max(0,Math.round($('#ml').value*100));note='Limits saved.';changed();home()};
 $('#ex').onclick=()=>{$('#bk').value=JSON.stringify(u);$('#bk').select()};
-$('#im').onclick=()=>{try{const x=JSON.parse($('#bk').value);if(!x.h||!x.salt||!Array.isArray(x.tx)||!x.debt||!x.loan||![x.bal,x.sav,x.dl,x.ml,...Object.values(x.debt),...Object.values(x.loan),...x.tx.map(t=>t.a)].every(Number.isFinite)||!x.tx.every(t=>typeof t.d==='string'))throw 0;db[me]=x;note='Backup restored.';save()}catch(e){note='That backup text is not valid.'}home()};
-$('#out').onclick=()=>{me=null;tab='Home';from=to='';save();auth()}}
+$('#im').onclick=()=>{try{const x=JSON.parse($('#bk').value);if(!x.h||!x.salt||!Array.isArray(x.tx)||!x.debt||!x.loan||![x.bal,x.sav,x.dl,x.ml,...Object.values(x.debt),...Object.values(x.loan),...x.tx.map(t=>t.a)].every(Number.isFinite)||!x.tx.every(t=>typeof t.d==='string'))throw 0;x.s=db[me].s;if(isG()){x.h=x.salt='g'}db[me]=x;note='Backup restored.';changed()}catch(e){note='That backup text is not valid.'}home()};
+$('#out').onclick=()=>{me=null;tok='';status='';tab='Home';from=to='';save();auth()}}
 
 function add(u){
 const k=$('#act').value,a=Math.round($('#amt').value*100),c=$('#cat').value.trim(),p='p:'+c,say=m=>$('#msg').textContent=m;
@@ -99,7 +129,7 @@ if(k==='len'){u.bal-=a;u.loan[p]=(u.loan[p]||0)+a}
 if(k==='rep'){u.bal-=a;u.debt[p]-=a;if(!u.debt[p])delete u.debt[p]}
 if(k==='set'){u.bal+=a;u.loan[p]-=a;if(!u.loan[p])delete u.loan[p]}
 u.tx.push({t:{inc:'INCOME',exp:'EXPENSE',sav:'SAVINGS',bor:'BORROW',len:'LEND',rep:'REPAY',set:'RECEIVED'}[k],a,c:c||'Savings',d:now()});
-note='Entry saved.';save();home()};
+note='Entry saved.';changed();home()};
 if(k==='exp'){const over=[['Daily',u.dl,spent(u,10)],['Monthly',u.ml,spent(u,7)]].filter(([,l,s])=>l>0&&s+a>l);
 if(over.length){$('#warn').innerHTML=over.map(([n,l,s])=>`<p><b>${n}</b><br>Set limit: ${tk(l)}<br>Already spent: ${tk(s)}<br>This expense: ${tk(a)}<br>Projected total: ${tk(s+a)}</p>`).join('');
 $('#yes').onclick=()=>{$('#dlg').close();commit()};$('#no').onclick=()=>$('#dlg').close();return $('#dlg').showModal()}}
