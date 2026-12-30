@@ -25,6 +25,7 @@ nav button{background:none;color:var(--mut);margin:0;font-size:.85rem}nav button
 dialog{background:var(--card);color:var(--ink);border:0;border-radius:22px;width:min(92%,420px)}dialog::backdrop{background:#0008}
 </style></head><body><main id="app"></main>
 <dialog id="dlg"><h2>Budget limit exceeded</h2><div id="warn"></div><button id="yes">Add expense anyway</button><button id="no" class="alt">Cancel</button></dialog>
+<dialog id="bkd"><h2>Back up now?</h2><p>Some entries are not in Google Drive yet.</p><button id="bky">Back up now</button><button id="bkn" class="alt">Later</button></dialog>
 <script src="https://accounts.google.com/gsi/client" async></script>
 <script>
 const $=s=>document.querySelector(s),app=$('#app');
@@ -39,12 +40,13 @@ const hash=async s=>[...new Uint8Array(await crypto.subtle.digest('SHA-256',new 
 const spent=(u,n)=>u.tx.filter(t=>t.t==='EXPENSE'&&t.d.slice(0,n)===now().slice(0,n)).reduce((a,t)=>a+t.a,0);
 
 const CID='724979665032-vq6nfm213osag99ii58voevlh22k83gd.apps.googleusercontent.com',SCOPE='https://www.googleapis.com/auth/drive.appdata';
-let tok='',exp=0,status='',queue=Promise.resolve();
+let tok='',exp=0;try{[tok,exp]=JSON.parse(localStorage.getItem('sf_tok'))||['',0]}catch(e){}
+let status='',queue=Promise.resolve();
 const isG=()=>me&&me.startsWith('g:'),live=()=>tok&&Date.now()<exp;
 function google_(then){
 if(!window.google||!google.accounts)return tell('Google could not load. Check your internet and reload.');
 google.accounts.oauth2.initTokenClient({client_id:CID,scope:SCOPE,
-callback:r=>{if(!r.access_token||!google.accounts.oauth2.hasGrantedAllScopes(r,SCOPE))return tell('Please allow Google Drive access.');tok=r.access_token;exp=Date.now()+(r.expires_in-60)*1000;then().catch(e=>tell('Google Drive error: '+e.message))},
+callback:r=>{if(!r.access_token||!google.accounts.oauth2.hasGrantedAllScopes(r,SCOPE))return tell('Please allow Google Drive access.');tok=r.access_token;exp=Date.now()+(r.expires_in-60)*1000;try{localStorage.setItem('sf_tok',JSON.stringify([tok,exp]))}catch(e){}then().catch(e=>tell('Google Drive error: '+e.message))},
 error_callback:()=>tell('Google sign-in was closed or blocked.')}).requestAccessToken()}
 function tell(m){status=m;const e=$('#gs')||$('#msg');if(e)e.textContent=m}
 async function api(url,o={}){const r=await fetch('https://www.googleapis.com/'+url,{...o,headers:{Authorization:'Bearer '+tok,...o.headers}});if(!r.ok){if(r.status===401)tok='';throw new Error('request failed ('+r.status+')')}return r}
@@ -111,7 +113,7 @@ $('#gb').onclick=()=>!isG()?signIn():live()?sync():google_(sync);
 $('#lim').onclick=()=>{u.dl=Math.max(0,Math.round($('#dl').value*100));u.ml=Math.max(0,Math.round($('#ml').value*100));note='Limits saved.';changed();home()};
 $('#ex').onclick=()=>{$('#bk').value=JSON.stringify(u);$('#bk').select()};
 $('#im').onclick=()=>{try{const x=JSON.parse($('#bk').value);if(!x.h||!x.salt||!Array.isArray(x.tx)||!x.debt||!x.loan||![x.bal,x.sav,x.dl,x.ml,...Object.values(x.debt),...Object.values(x.loan),...x.tx.map(t=>t.a)].every(Number.isFinite)||!x.tx.every(t=>typeof t.d==='string'))throw 0;x.s=db[me].s;if(isG()){x.h=x.salt='g'}db[me]=x;note='Backup restored.';changed()}catch(e){note='That backup text is not valid.'}home()};
-$('#out').onclick=()=>{me=null;tok='';status='';tab='Home';from=to='';save();auth()}}
+$('#out').onclick=()=>{me=null;tok='';try{localStorage.removeItem('sf_tok')}catch(e){}status='';tab='Home';from=to='';save();auth()}}
 
 function add(u){
 const k=$('#act').value,a=Math.round($('#amt').value*100),c=$('#cat').value.trim(),p='p:'+c,say=m=>$('#msg').textContent=m;
@@ -135,4 +137,7 @@ if(over.length){$('#warn').innerHTML=over.map(([n,l,s])=>`<p><b>${n}</b><br>Set 
 $('#yes').onclick=()=>{$('#dlg').close();commit()};$('#no').onclick=()=>$('#dlg').close();return $('#dlg').showModal()}}
 commit()}
 me&&db[me]?home():auth();
+const auto=()=>{if(!isG()||!db[me]||!navigator.onLine)return;if(live())return sync();if(db[me].m!==db[me].s&&!$('dialog[open]'))$('#bkd').showModal()};
+$('#bkn').onclick=()=>$('#bkd').close();$('#bky').onclick=()=>{$('#bkd').close();google_(()=>sync().then(home))};
+addEventListener('online',auto);document.addEventListener('visibilitychange',()=>{if(!document.hidden)auto()});auto();
 </script></body></html>
