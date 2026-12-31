@@ -36,6 +36,7 @@ dialog{background:var(--card);color:var(--ink);border:0;border-radius:22px;width
 .set{background:var(--card);border-radius:20px;padding:0 14px}.set details+details{border-top:1px solid var(--line)}summary{display:flex;align-items:center;gap:12px;padding:13px 0;cursor:pointer;list-style:none}summary::-webkit-details-marker{display:none}summary>i{flex:none;display:grid;place-items:center;width:40px;height:40px;border-radius:12px;background:var(--bg);color:var(--acc);font-style:normal;font-size:1.25rem}summary>span{flex:1;min-width:0;overflow-wrap:anywhere}summary b,summary small{display:block}summary::after{content:'›';color:var(--mut);font-size:1.5rem;transition:transform .2s}details[open]>summary>i{background:var(--acc);color:var(--onacc)}details[open]>summary::after{transform:rotate(90deg)}details[open]{padding-bottom:12px}#out{margin-top:16px;color:var(--bad);border-color:var(--bad)}@media(prefers-reduced-motion:reduce){summary::after{transition:none}}
 .man h4{margin:14px 0 4px}.man ul{margin:0 0 10px;padding-left:20px}.man li{margin:4px 0}
 .hero,.me{position:relative}.tm{position:absolute;top:12px;right:12px;width:44px;height:44px;margin:0;padding:0;border-radius:50%;background:#fff3;color:#fff;font-size:1.3rem}
+#pdf:not(.go){visibility:hidden}#pdf{position:sticky;bottom:calc(66px + env(safe-area-inset-bottom,0px));z-index:5;box-shadow:0 6px 18px #0005}
 </style></head><body><div id="splash"><img src="icon.png" alt=""><b>Smart Finance</b><small style="color:#ddd;margin-top:6px">Developed by ANIK, SWE 43, DIU</small></div><main id="app"></main>
 <dialog id="dlg"><h2>Budget limit exceeded</h2><div id="warn"></div><button id="yes">Add expense anyway</button><button id="no" class="alt">Cancel</button></dialog>
 <dialog id="bkd"><h2>Back up now?</h2><p>Some entries are not in Google Drive yet.</p><button id="bky">Back up now</button><button id="bkn" class="alt">Later</button></dialog>
@@ -88,6 +89,9 @@ await put(f&&f.id,u,name);
 for(const old of (await files("name contains 'day-'")).slice(90))await api('drive/v3/files/'+old.id,{method:'DELETE'})}
 function restore(x){if(!valid(x))return tell('That backup is not valid.');const u=db[me];db[me]={...x,h:u.h,salt:u.salt,s:u.s};note='Backup restored.';changed();home()}
 let calOpen=false,sec='';
+const pdfShow=()=>{const b=$('#pdf'),d=$('#dbd');if(b&&d)b.classList.toggle('go',d.getBoundingClientRect().top<innerHeight-140)};
+addEventListener('scroll',pdfShow,{passive:true});addEventListener('resize',pdfShow);
+new MutationObserver(pdfShow).observe(app,{childList:true});
 const dark=()=>{const t=document.documentElement.dataset.theme;return t?t==='dark':matchMedia('(prefers-color-scheme: dark)').matches};
 try{const t=localStorage.getItem('sf_theme');if(t)document.documentElement.dataset.theme=t}catch(e){}
 const themeBtn=()=>`<button class="tm" aria-label="Day or night mode">${dark()?'☀':'☾'}</button>`;
