@@ -83,8 +83,11 @@ async function daily(u){const name='day-'+now().slice(0,10)+'.json',l=await file
 await put(f&&f.id,u,name);
 for(const old of (await files("name contains 'day-'")).slice(90))await api('drive/v3/files/'+old.id,{method:'DELETE'})}
 function restore(x){if(!valid(x))return tell('That backup is not valid.');const u=db[me];db[me]={...x,h:u.h,salt:u.salt,s:u.s};note='Backup restored.';changed();home()}
-async function showDays(){if(!live())return google_();tell('Loading copies…');
+let calOpen=false;
+document.addEventListener('click',e=>{if(!calOpen||e.target.closest('#days,#dc'))return;calOpen=false;const box=$('#days');if(box)box.innerHTML='';if(status==='Choose a copy to restore.'||status==='Loading copies…')tell('')},true);
+async function showDays(){if(!live())return google_();calOpen=true;tell('Loading copies…');
 const l=await files("name contains 'day-' or name='before-restore.json'");tell(l.length?'Choose a copy to restore.':'No daily copies yet. One is made at each backup.');
+if(!calOpen)return tell('');
 const map={};l.forEach(f=>{if(f.name.startsWith('day-'))map[f.name.slice(4,14)]=f.id});
 const before=l.find(f=>f.name==='before-restore.json'),months=[...new Set(Object.keys(map).map(d=>d.slice(0,7)))].sort();
 const pick=async(id,label)=>{try{const x=await(await api('drive/v3/files/'+id+'?alt=media')).json();
@@ -210,7 +213,7 @@ lockUI();
 $('#gb').onclick=()=>!isG()?signIn():live()?sync():google_(sync);
 $('#lim').onclick=()=>{u.dl=Math.max(0,Math.round($('#dl').value*100));u.ml=Math.max(0,Math.round($('#ml').value*100));note='Limits saved.';changed();home()};
 if($('#dc'))$('#dc').onclick=()=>showDays().catch(e=>tell('Could not load copies: '+e.message));
-if(tab==='Settings'&&isG()&&live())showDays().catch(e=>tell('Could not load copies: '+e.message));
+
 $('#ns').onclick=()=>{u.name=$('#nm').value.trim();note='Name saved.';changed();home()};
 $('#out').onclick=()=>{me=null;tok='';try{localStorage.removeItem('sf_tok')}catch(e){}status='';tab='Home';from=to='';save();auth()}}
 
