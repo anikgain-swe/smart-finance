@@ -31,6 +31,7 @@ dialog{background:var(--card);color:var(--ink);border:0;border-radius:22px;width
 .by{display:block;text-align:center;color:var(--mut);margin-top:24px}
 .wm{text-align:center;margin-top:28px;font-size:.8rem;color:var(--mut);opacity:.55}
 #chips{display:flex;flex-wrap:wrap;gap:8px}#chips .chip{width:auto;margin:0;padding:8px 14px;border-radius:20px;font-size:.9rem}#chips .chip.on{background:var(--acc);color:var(--onacc)}
+.g.four{grid-template-columns:repeat(4,1fr);gap:6px}.g.four button{background:var(--card);color:var(--ink)}.g.four button.sel{background:var(--acc);color:var(--onacc)}.two{display:flex;gap:10px}.two>label{flex:1;min-width:0}.g.two{display:grid;grid-template-columns:1fr 1fr;margin-top:10px}.dot{display:inline-block;width:10px;height:10px;border-radius:50%;margin-right:8px}.day{display:flex;justify-content:space-between;margin:14px 4px 6px}
 </style></head><body><div id="splash"><img src="icon.png" alt=""><b>Smart Finance</b><small style="color:#ddd;margin-top:6px">Developed by ANIK, SWE 43, DIU</small></div><main id="app"></main>
 <dialog id="dlg"><h2>Budget limit exceeded</h2><div id="warn"></div><button id="yes">Add expense anyway</button><button id="no" class="alt">Cancel</button></dialog>
 <dialog id="bkd"><h2>Back up now?</h2><p>Some entries are not in Google Drive yet.</p><button id="bky">Back up now</button><button id="bkn" class="alt">Later</button></dialog>
@@ -75,7 +76,7 @@ const c=await cloud();let u=db[k];
 if(c.data){if(!valid(c.data))throw new Error('backup file is damaged');
 const newCloud=c.data.m!==u.s,newLocal=u.m!==u.s;
 if(newCloud&&(!newLocal||confirm('Drive has different data. OK: use the Drive copy. Cancel: keep this phone’s copy and overwrite Drive.'))){c.data.s=c.data.m;db[k]=c.data;save();if(me===k)home();return tell('Restored from Google Drive.')}
-if(!newCloud&&!newLocal)return tell('Backed up to Google Drive.')}
+if(!newCloud&&!newLocal){await daily(u);return tell('Backed up to Google Drive.')}}
 const m=u.m;await put(c.id,u);u.s=m;save();await daily(u);if(u.m===m&&$('#now'))$('#now').remove();tell(u.m===m?'Backed up to Google Drive.':'Saving latest changes…')}).catch(e=>tell('Backup failed: '+e.message));return queue}
 async function files(q){return(await(await api('drive/v3/files?'+new URLSearchParams({spaces:'appDataFolder',q,orderBy:'name desc',pageSize:100,fields:'files(id,name)'}))).json()).files}
 async function daily(u){const name='day-'+now().slice(0,10)+'.json',l=await files("name contains 'day-'"),f=l.find(x=>x.name===name);
@@ -133,7 +134,7 @@ const u=db[me];if(!u){me=null;return auth()}
 const inr=t=>(!from||t.d.slice(0,10)>=from)&&(!to||t.d.slice(0,10)<=to);
 const list=u.tx.filter(t=>tab!=='Report'||inr(t)).reverse();
 const tot=k=>list.filter(t=>t.t===k).reduce((a,t)=>a+t.a,0);
-const row=(a,b,c)=>`<div class="row"><span>${a}</span><b style="color:var(--${c||'ink'})">${b}</b></div>`;
+const row=(a,b,c)=>`<div class="row"><span style="${a[0]==='●'?'color:var(--'+c+')':''}">${a}</span><b style="color:var(--${c||'ink'})">${b}</b></div>`;
 const tx=l=>`<div class="box">${l.map(t=>{const up=['INCOME','BORROW','RECEIVED','WITHDRAW'].includes(t.t);return row(`${esc(t.c)} <small>✎</small><br><small>${esc(t.t.toLowerCase())}, ${esc(t.d.slice(0,16))}</small>`,(up?'+':'−')+tk(t.a),up?'good':'bad').replace('class="row"',`class="row" data-i="${u.tx.indexOf(t)}"`)}).join('')||row('No entries yet','')}</div>`;
 const lim=(n,l,v)=>row(n+' spending',tk(v)+(l?' / '+tk(l):' (no limit)'))+`<div class="meter"><div style="width:${l?Math.min(100,v/l*100):0}%;${l&&v>l?'background:var(--bad)':''}"></div></div>`;
 const ppl=(o,l,c)=>Object.entries(o).map(([k,v])=>row(`${esc(k.slice(2))}<br><small>${l}</small>`,tk(v),c)).join('');
@@ -143,10 +144,28 @@ if(tab==='Home')v=`<div class="hero">Hello, ${esc(u.name||me.slice(2).split('@')
 <h2>Quick actions</h2><div class="g">${Object.entries(icons).map(([k,[i,n]])=>`<button data-act="${k}"><i>${i}</i>${n}</button>`).join('')}</div>
 <h2>Budget</h2><div class="box">${lim('Today’s',u.dl,spent(u,10))}${lim('This month’s',u.ml,spent(u,7))}</div><h2>Recent</h2>${tx(list.slice(0,5))}`;
 if(tab==='People')v=`<h2>Debts and loans</h2><div class="box">${ppl(u.debt,'I owe','bad')+ppl(u.loan,'owes me','good')||row('No debts or loans','')}</div>`;
-if(tab==='Report'){const I=tot('INCOME'),E=tot('EXPENSE'),d=I+E?I/(I+E)*360:0;
-v=`<h2>Report</h2><label>Start date<input id="from" type="date" value="${from}"></label><label>End date<input id="to" type="date" value="${to}"></label>
-<div class="donut" style="background:${I+E?`conic-gradient(var(--good) ${d}deg,var(--bad) 0)`:'var(--line)'}"><span>${I+E?Math.round(d/3.6)+'% in':'No data'}</span></div>
-<div class="box">${row('Income (green)',tk(I),'good')+row('Expense (red)',tk(E),'bad')}</div>${tx(list)}`;v=v.replace('<div class="donut"','<button id="pm" class="alt">This month</button><button id="py" class="alt">This year</button><button id="pdf">Save statement (PDF)</button><div class="donut"')}
+if(tab==='Report'){
+const sign=t=>['INCOME','BORROW','RECEIVED','WITHDRAW'].includes(t.t)?t.a:-t.a;
+const rem=u.bal-u.tx.filter(t=>to&&t.d.slice(0,10)>to).reduce((x,t)=>x+sign(t),0);
+const open=rem-list.reduce((x,t)=>x+sign(t),0);
+const I=tot('INCOME'),E=tot('EXPENSE'),S=tot('SAVINGS')-tot('WITHDRAW'),L=tot('LEND')+tot('REPAY'),B=tot('BORROW')+tot('RECEIVED');
+const parts=[['Expense',E,'var(--bad)'],['Savings',Math.max(0,S),'var(--acc)'],['Lent or repaid',L,'#e59a1f'],['Remaining',Math.max(0,rem),'var(--good)']],T=parts.reduce((x,p)=>x+p[1],0);
+let at=0;const stops=parts.map(([,n,c])=>`${c} ${at}deg ${at+=T?n/T*360:0}deg`).join(',');
+const today=now().slice(0,10),ranges={Today:today,Month:today.slice(0,8)+'01',Year:today.slice(0,5)+'01-01',All:''};
+const cats={};list.filter(t=>t.t==='EXPENSE').forEach(t=>cats['c:'+t.c]=(cats['c:'+t.c]||0)+t.a);
+const top=Object.entries(cats).sort((x,y)=>y[1]-x[1]);
+const days=[...new Set(list.map(t=>t.d.slice(0,10)).sort().reverse())];
+const card=(n,x,c)=>`<div><b style="color:${c}">${tk(x)}</b><small>${n}</small></div>`;
+v=`<h2>Report</h2><div class="g four">${Object.entries(ranges).map(([n,f])=>`<button data-r="${f}" class="${f===from&&(f?to===today:!to)?'sel':''}">${n}</button>`).join('')}</div>
+<div class="two"><label>From<input id="from" type="date" value="${from}"></label><label>To<input id="to" type="date" value="${to}"></label></div>
+<div class="g two">${card('Income',I,'var(--good)')}${card('Expense',E,'var(--bad)')}${card(S<0?'Taken from savings':'Saved',Math.abs(S),'var(--acc)')}${card('Remaining',rem,'var(--ink)')}</div>
+<h2>Where the money went</h2><div class="box"><div class="donut" style="background:${T?`conic-gradient(${stops})`:'var(--line)'}"><span><b>${tk(T)}</b></span></div>
+<div class="day"><b>Money in</b></div>${row('Balance before',tk(open))+row('Income',tk(I),'good')+row('Borrowed',tk(tot('BORROW')),'good')+row('Got back',tk(tot('RECEIVED')),'good')+(S<0?row('From savings',tk(-S),'good'):'')}
+<div class="day"><b>Money out and left</b></div>${parts.filter(p=>p[0]!=='Lent or repaid').slice(0,2).concat([['Lent',tot('LEND'),'#e59a1f'],['Repaid',tot('REPAY'),'#e59a1f'],parts[3]]).map(([n,x,c])=>row(`<i class="dot" style="background:${c}"></i>${n} <small>${T?Math.round(x/T*100):0}%</small>`,tk(x))).join('')}</div>
+<div class="box">${row('I still owe (now)',tk(sum(u.debt)),'bad')+row('Owed to me (now)',tk(sum(u.loan)),'good')}</div>
+${top.length?`<h2>Spending by category</h2><div class="box">${top.map(([k,n])=>row(esc(k.slice(2)),tk(n))+`<div class="meter"><div style="width:${n/top[0][1]*100}%;background:var(--bad)"></div></div>`).join('')}</div>`:''}
+<h2>Day by day</h2>${days.map(d=>{const l=list.filter(t=>t.d.slice(0,10)===d);return `<div class="day"><b>${d}</b><small>spent ${tk(l.filter(t=>t.t==='EXPENSE').reduce((x,t)=>x+t.a,0))}</small></div>${tx(l)}`}).join('')||tx([])}
+<button id="pdf">Save statement (PDF)</button>`}
 if(tab==='Settings')v=`<h2>Budget limits</h2><small>0 means no limit.</small><label>Daily<input id="dl" type="number" min="0" value="${u.dl/100}"></label><label>Monthly<input id="ml" type="number" min="0" value="${u.ml/100}"></label><button id="lim">Save limits</button>
 <h2>Google Drive backup</h2><p id="gs" class="note">${esc(status||(isG()?'Tap Back up now to check your backup.':'Not connected.'))}</p><button id="gb">${isG()?'Back up now':'Connect Google Drive'}</button>${isG()?'<button id="dc" class="alt">Show last 7 days</button><div id="days"></div>':''}<h2>Your name</h2><input id="nm" value="${esc(u.name||'')}" placeholder="Name shown on Home"><button id="ns" class="alt">Save name</button><button id="out">Log out</button><p style="text-align:center;margin-top:28px"><small>Developed by ANIK, SWE 43, DIU</small></p>`;
 app.innerHTML=`<p class="note">${esc(note)}</p>${isG()&&u.m!==u.s?'<button id="now" class="alt">Not backed up yet. Back up now</button>':''}${v}${tab==='Settings'?'':'<div class="wm" aria-hidden="true">Developed by ANIK, SWE 43, DIU</div>'}<nav>${['Home','People','Report','Settings'].map(n=>`<button data-tab="${n}" class="${n===tab?'on':''}">${n}</button>`).join('')}</nav>
@@ -159,7 +178,7 @@ app.querySelectorAll('[data-tab]').forEach(b=>b.onclick=()=>{tab=b.dataset.tab;h
 app.querySelectorAll('[data-act]').forEach(b=>b.onclick=()=>{const k=b.dataset.act;$('#act').value=k;$('#st').textContent=acts[k];$('#cat').hidden=k==='sav'||k==='wd';chips(u,k);$('#cat').placeholder=['inc','exp'].includes(k)?'Or type a category':'Or type a name';$('#cat').value='';$('#sheet').showModal()});
 $('#x').onclick=()=>$('#sheet').close();$('#add').onclick=()=>add(u);
 if(tab==='Report'){$('#pdf').onclick=()=>statement(u,list);
-$('#pm').onclick=()=>{from=now().slice(0,8)+'01';to=now().slice(0,10);home()};$('#py').onclick=()=>{from=now().slice(0,5)+'01-01';to=now().slice(0,10);home()}}
+app.querySelectorAll('[data-r]').forEach(x=>x.onclick=()=>{from=x.dataset.r;to=from?now().slice(0,10):'';home()})}
 if(tab==='Report')$('#from').onchange=$('#to').onchange=()=>{from=$('#from').value;to=$('#to').value;home()};
 if(tab!=='Settings')return;
 $('#gb').onclick=()=>!isG()?signIn():live()?sync():google_(sync);
