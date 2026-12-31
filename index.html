@@ -3,6 +3,7 @@
 <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
 <meta name="apple-mobile-web-app-capable" content="yes">
 <link rel="icon" href="icon.png"><link rel="apple-touch-icon" href="icon.png"><link rel="manifest" href="manifest.json"><meta name="apple-mobile-web-app-title" content="Finance">
+<script src="https://cdnjs.cloudflare.com/ajax/libs/jspdf/2.5.2/jspdf.umd.min.js" async></script>
 <title>Smart Finance</title>
 <meta name="claude:search" content="A personal finance tracker with accounts, income and expenses, savings, person-wise debts and loans, spending limits and a chart. Mobile-friendly passbook style.">
 <style>
@@ -65,7 +66,7 @@ link().catch(e=>tell('Google Drive error: '+e.message));return true}
 function tell(m){status=m;const e=$('#gs')||$('#msg');if(e)e.textContent=m}
 async function api(url,o={}){const r=await fetch('https://www.googleapis.com/'+url,{...o,headers:{Authorization:'Bearer '+tok,...o.headers}});if(!r.ok){if(r.status===401)tok='';throw new Error('request failed ('+r.status+')')}return r}
 async function cloud(){const l=await(await api('drive/v3/files?spaceS&q=name%3D%27finance.json%27&fields=files(id)&orderBy=modifiedTime%20desc'.replace('spaceS','spaces=appDataFolder'))).json();const id=l.files[0]&&l.files[0].id;return{id,data:id?await(await api('drive/v3/files/'+id+'?alt=media')).json():null}}
-async function put(id,u){if(!id)id=(await(await api('drive/v3/files',{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify({name:'finance.json',parents:['appDataFolder']})})).json()).id;
+async function put(id,u,name='finance.json'){if(!id)id=(await(await api('drive/v3/files',{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify({name,parents:['appDataFolder']})})).json()).id;
 await api('upload/drive/v3/files/'+id+'?uploadType=media',{method:'PATCH',headers:{'Content-Type':'application/json'},body:JSON.stringify(u)})}
 const valid=x=>x&&Array.isArray(x.tx)&&x.debt&&x.loan&&[x.bal,x.sav,x.dl,x.ml,...Object.values(x.debt),...Object.values(x.loan),...x.tx.map(t=>t.a)].every(Number.isFinite)&&x.tx.every(t=>typeof t.d==='string');
 function sync(){const k=me;queue=queue.then(async()=>{
@@ -75,7 +76,40 @@ if(c.data){if(!valid(c.data))throw new Error('backup file is damaged');
 const newCloud=c.data.m!==u.s,newLocal=u.m!==u.s;
 if(newCloud&&(!newLocal||confirm('Drive has different data. OK: use the Drive copy. Cancel: keep this phone’s copy and overwrite Drive.'))){c.data.s=c.data.m;db[k]=c.data;save();if(me===k)home();return tell('Restored from Google Drive.')}
 if(!newCloud&&!newLocal)return tell('Backed up to Google Drive.')}
-const m=u.m;await put(c.id,u);u.s=m;save();if(u.m===m&&$('#now'))$('#now').remove();tell(u.m===m?'Backed up to Google Drive.':'Saving latest changes…')}).catch(e=>tell('Backup failed: '+e.message));return queue}
+const m=u.m;await put(c.id,u);u.s=m;save();await daily(u);if(u.m===m&&$('#now'))$('#now').remove();tell(u.m===m?'Backed up to Google Drive.':'Saving latest changes…')}).catch(e=>tell('Backup failed: '+e.message));return queue}
+async function files(q){return(await(await api('drive/v3/files?'+new URLSearchParams({spaces:'appDataFolder',q,orderBy:'name desc',pageSize:100,fields:'files(id,name)'}))).json()).files}
+async function daily(u){const name='day-'+now().slice(0,10)+'.json',l=await files("name contains 'day-'"),f=l.find(x=>x.name===name);
+await put(f&&f.id,u,name);
+for(const old of (await files("name contains 'day-'")).slice(7))await api('drive/v3/files/'+old.id,{method:'DELETE'})}
+function restore(x){if(!valid(x))return tell('That backup is not valid.');const u=db[me];db[me]={...x,h:u.h,salt:u.salt,s:u.s};note='Backup restored.';changed();home()}
+async function showDays(){if(!live())return google_();tell('Loading copies…');
+const l=await files("name contains 'day-' or name='before-restore.json'");tell(l.length?'Choose a copy to restore.':'No daily copies yet. One is made at each backup.');
+$('#days').innerHTML=l.map(f=>`<button class="alt" data-id="${esc(f.id)}">${f.name==='before-restore.json'?'Before last restore':esc(f.name.slice(4,14))}</button>`).join('');
+$('#days').querySelectorAll('button').forEach(b=>b.onclick=async()=>{try{
+const x=await(await api('drive/v3/files/'+b.dataset.id+'?alt=media')).json();
+if(!valid(x))return tell('That copy is damaged.');
+if(!confirm('Restore '+b.textContent+'? Balance in this copy: '+tk(x.bal)+'. Entries added after it will be removed.'))return;
+const keep=(await files("name='before-restore.json'"))[0];await put(keep&&keep.id,db[me],'before-restore.json');restore(x)}catch(e){tell('Restore failed: '+e.message)}})}
+function statement(u,list){
+if(!window.jspdf)return alert('PDF tool not loaded. Connect to the internet and reopen the app.');
+if(!list.length)return alert('No entries for these dates.');
+const rows=[...list].reverse(),per=36,pages=Math.ceil(rows.length/per),pdf=new jspdf.jsPDF({unit:'px',format:[620,877]});
+const plus=['INCOME','BORROW','RECEIVED','WITHDRAW'],tot=k=>tk(rows.filter(t=>t.t===k).reduce((a,t)=>a+t.a,0));
+for(let p=0;p<pages;p++){const c=document.createElement('canvas');c.width=1240;c.height=1754;const g=c.getContext('2d');
+const text=(v,x,y,size=24,color='#1b1d3a',w='',align='left',max)=>{g.font=w+' '+size+'px system-ui,sans-serif';g.fillStyle=color;g.textAlign=align;g.fillText(v,x,y,max)};
+const box=(y,h,color)=>{g.fillStyle=color;g.fillRect(60,y,1120,h)};
+g.fillStyle='#fff';g.fillRect(0,0,1240,1754);box(50,150,'#4f46e5');
+text('Smart Finance Statement',90,115,42,'#fff','bold');
+text((u.name||me.slice(2))+'  |  '+(from||rows[0].d.slice(0,10))+' to '+(to||rows[rows.length-1].d.slice(0,10)),90,165,26,'#fff','','left',1060);
+text('Income: '+tot('INCOME'),60,250,26,'#0f8a6a','bold','left',360);text('Expense: '+tot('EXPENSE'),440,250,26,'#d1365a','bold','left',360);text('Balance now: '+tk(u.bal),1180,250,26,'#1b1d3a','bold','right',360);
+box(285,56,'#e3e4f2');[['Date',80],['Type',330],['Details',540]].forEach(([v,x])=>text(v,x,322,24,'#1b1d3a','bold'));text('Amount',1160,322,24,'#1b1d3a','bold','right');
+rows.slice(p*per,(p+1)*per).forEach((t,i)=>{const y=341+i*36;if(i%2)box(y,36,'#f5f6fc');const up=plus.includes(t.t);
+text(t.d.slice(0,16),80,y+26,21);text(t.t,330,y+26,21);text(t.c,540,y+26,21,'#1b1d3a','','left',380);text((up?'+':'−')+tk(t.a),1160,y+26,21,up?'#0f8a6a':'#d1365a','bold','right')});
+text('Developed by ANIK, SWE 43, DIU',60,1710,20,'#8a8ca8');text('Page '+(p+1)+' of '+pages,1180,1710,20,'#8a8ca8','','right');
+if(p)pdf.addPage();pdf.addImage(c.toDataURL('image/jpeg',.85),'JPEG',0,0,620,877)}
+const name='statement-'+now().slice(0,10)+'.pdf',file=new File([pdf.output('blob')],name,{type:'application/pdf'});
+if(navigator.canShare&&navigator.canShare({files:[file]}))return navigator.share({files:[file]}).catch(e=>{if(e.name!=='AbortError')pdf.save(name)});
+pdf.save(name)}
 function changed(){const u=db[me];u.m=Date.now();save();if(isG())sync()}
 const signIn=()=>google_();
 async function link(){const old=me;
@@ -112,9 +146,9 @@ if(tab==='People')v=`<h2>Debts and loans</h2><div class="box">${ppl(u.debt,'I ow
 if(tab==='Report'){const I=tot('INCOME'),E=tot('EXPENSE'),d=I+E?I/(I+E)*360:0;
 v=`<h2>Report</h2><label>Start date<input id="from" type="date" value="${from}"></label><label>End date<input id="to" type="date" value="${to}"></label>
 <div class="donut" style="background:${I+E?`conic-gradient(var(--good) ${d}deg,var(--bad) 0)`:'var(--line)'}"><span>${I+E?Math.round(d/3.6)+'% in':'No data'}</span></div>
-<div class="box">${row('Income (green)',tk(I),'good')+row('Expense (red)',tk(E),'bad')}</div>${tx(list)}`}
+<div class="box">${row('Income (green)',tk(I),'good')+row('Expense (red)',tk(E),'bad')}</div>${tx(list)}`;v=v.replace('<div class="donut"','<button id="pm" class="alt">This month</button><button id="py" class="alt">This year</button><button id="pdf">Save statement (PDF)</button><div class="donut"')}
 if(tab==='Settings')v=`<h2>Budget limits</h2><small>0 means no limit.</small><label>Daily<input id="dl" type="number" min="0" value="${u.dl/100}"></label><label>Monthly<input id="ml" type="number" min="0" value="${u.ml/100}"></label><button id="lim">Save limits</button>
-<h2>Google Drive backup</h2><p id="gs" class="note">${esc(status||(isG()?'Tap Back up now to check your backup.':'Not connected.'))}</p><button id="gb">${isG()?'Back up now':'Connect Google Drive'}</button><h2>Your name</h2><input id="nm" value="${esc(u.name||'')}" placeholder="Name shown on Home"><button id="ns" class="alt">Save name</button><button id="out">Log out</button><p style="text-align:center;margin-top:28px"><small>Developed by ANIK, SWE 43, DIU</small></p>`;
+<h2>Google Drive backup</h2><p id="gs" class="note">${esc(status||(isG()?'Tap Back up now to check your backup.':'Not connected.'))}</p><button id="gb">${isG()?'Back up now':'Connect Google Drive'}</button>${isG()?'<button id="dc" class="alt">Show last 7 days</button><div id="days"></div>':''}<h2>Your name</h2><input id="nm" value="${esc(u.name||'')}" placeholder="Name shown on Home"><button id="ns" class="alt">Save name</button><button id="out">Log out</button><p style="text-align:center;margin-top:28px"><small>Developed by ANIK, SWE 43, DIU</small></p>`;
 app.innerHTML=`<p class="note">${esc(note)}</p>${isG()&&u.m!==u.s?'<button id="now" class="alt">Not backed up yet. Back up now</button>':''}${v}${tab==='Settings'?'':'<div class="wm" aria-hidden="true">Developed by ANIK, SWE 43, DIU</div>'}<nav>${['Home','People','Report','Settings'].map(n=>`<button data-tab="${n}" class="${n===tab?'on':''}">${n}</button>`).join('')}</nav>
 <dialog id="ed"><h2>Edit entry</h2><p id="ei"></p><input id="ea" type="number" inputmode="decimal" min="0.01" step="0.01"><p id="em" role="alert" style="color:var(--bad)"></p><button id="es">Save new amount</button><button id="edel" class="alt">Delete entry</button><button id="ec" class="alt">Cancel</button></dialog>
 <dialog id="sheet"><h2 id="st"></h2><input type="hidden" id="act"><input id="amt" type="number" inputmode="decimal" min="0.01" step="0.01" placeholder="Amount"><div id="chips"></div><input id="cat"><div id="msg" role="alert"></div><button id="add">Save entry</button><button class="alt" id="x">Cancel</button></dialog>`;
@@ -124,10 +158,14 @@ app.querySelectorAll('[data-i]').forEach(r=>r.onclick=()=>edit(u,+r.dataset.i));
 app.querySelectorAll('[data-tab]').forEach(b=>b.onclick=()=>{tab=b.dataset.tab;home();scrollTo(0,0)});
 app.querySelectorAll('[data-act]').forEach(b=>b.onclick=()=>{const k=b.dataset.act;$('#act').value=k;$('#st').textContent=acts[k];$('#cat').hidden=k==='sav'||k==='wd';chips(u,k);$('#cat').placeholder=['inc','exp'].includes(k)?'Or type a category':'Or type a name';$('#cat').value='';$('#sheet').showModal()});
 $('#x').onclick=()=>$('#sheet').close();$('#add').onclick=()=>add(u);
+if(tab==='Report'){$('#pdf').onclick=()=>statement(u,list);
+$('#pm').onclick=()=>{from=now().slice(0,8)+'01';to=now().slice(0,10);home()};$('#py').onclick=()=>{from=now().slice(0,5)+'01-01';to=now().slice(0,10);home()}}
 if(tab==='Report')$('#from').onchange=$('#to').onchange=()=>{from=$('#from').value;to=$('#to').value;home()};
 if(tab!=='Settings')return;
 $('#gb').onclick=()=>!isG()?signIn():live()?sync():google_(sync);
 $('#lim').onclick=()=>{u.dl=Math.max(0,Math.round($('#dl').value*100));u.ml=Math.max(0,Math.round($('#ml').value*100));note='Limits saved.';changed();home()};
+if($('#dc'))$('#dc').onclick=()=>showDays().catch(e=>tell('Could not load copies: '+e.message));
+if(tab==='Settings'&&isG()&&live())showDays().catch(e=>tell('Could not load copies: '+e.message));
 $('#ns').onclick=()=>{u.name=$('#nm').value.trim();note='Name saved.';changed();home()};
 $('#out').onclick=()=>{me=null;tok='';try{localStorage.removeItem('sf_tok')}catch(e){}status='';tab='Home';from=to='';save();auth()}}
 
