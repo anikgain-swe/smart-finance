@@ -186,7 +186,7 @@ const top=Object.entries(cats).sort((x,y)=>y[1]-x[1]);
 const days=[...new Set(list.map(t=>t.d.slice(0,10)).sort().reverse())];
 const card=(n,x,c)=>`<div><b style="color:${c}">${tk(x)}</b><small>${n}</small></div>`;
 v=`<h2>Report</h2><div class="g four">${Object.entries(ranges).map(([n,f])=>`<button data-r="${f}" class="${f===from&&(f?to===today:!to)?'sel':''}">${n}</button>`).join('')}</div>
-<div class="two"><label>From<input id="from" type="date" value="${from}"></label><label>To<input id="to" type="date" value="${to}"></label></div>
+<div class="two"><label>From<input id="from" type="date" value="${from}"></label><label>To<input id="to" type="date" value="${to}"></label></div><button id="cd" class="alt">Clear dates</button>
 <div class="g two">${card('Income',I,'var(--good)')}${card('Expense',E,'var(--bad)')}${card(S<0?'Taken from savings':'Saved',Math.abs(S),'var(--acc)')}${card('Remaining',rem,'var(--ink)')}</div>
 <h2>Where the money went</h2><div class="box"><div class="donut" style="background:${T?`conic-gradient(${stops})`:'var(--line)'}"><span><b>${tk(T)}</b></span></div>
 <div class="day"><b>Money in</b></div>${row('Balance before',tk(open))+row('Income',tk(I),'good')+row('Borrowed',tk(tot('BORROW')),'good')+row('Got back',tk(tot('RECEIVED')),'good')+(S<0?row('From savings',tk(-S),'good'):'')}
@@ -220,7 +220,10 @@ const box=app.querySelectorAll('.box')[0];if(box)box.querySelectorAll('.row').fo
 const dn=app.querySelectorAll('.donut')[0];if(dn)dn.onclick=e=>{const b=dn.getBoundingClientRect(),T=pie.reduce((x,p)=>x+p[1],0),deg=(Math.atan2(e.clientX-b.left-b.width/2,b.top+b.height/2-e.clientY)*180/Math.PI+360)%360;let at=0;const p=pie.find(p=>(at+=p[1]/T*360)>deg);if(!p)return;let tip=$('#tip');if(!tip){tip=document.createElement('div');tip.id='tip';dn.parentElement.appendChild(tip)}
 tip.style.borderColor=p[2];tip.innerHTML=`<b style="color:${p[2]}">${p[0]}</b><big>${tk(p[1])}</big><small>${Math.round(p[1]/T*100)}% of ${tk(T)}</small>`;tip.onclick=()=>tip.remove()};
 app.querySelectorAll('[data-r]').forEach(x=>x.onclick=()=>{from=x.dataset.r;to=from?now().slice(0,10):'';home()})}
-if(tab==='Report')$('#from').onchange=$('#to').onchange=()=>{from=$('#from').value;to=$('#to').value;home()};
+if(tab==='Report'){
+const apply=()=>{const f=$('#from').value,t=$('#to').value;if(f!==from||t!==to){from=f;to=t;home()}};
+$('#from').onblur=$('#to').onblur=apply;
+const c=$('#cd');c.onmousedown=e=>e.preventDefault();c.onclick=()=>{$('#from').value='';$('#to').value='';from='';to='';home()}}
 if(tab!=='Settings')return;
 lockUI();
 $('#gb').onclick=()=>!isG()?signIn():live()?sync():google_(sync);
